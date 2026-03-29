@@ -134,7 +134,7 @@ function renderQuestions() {
                            onchange="updatePoints(${q.id}, this.value)" onclick="event.stopPropagation()">
                     <span class="control-label">pts</span>
                 </div>
-                <button class="icon-btn" onclick="openEditModal(${q.id})" title="Edit question">
+                <button class="icon-btn" onclick="openEditModal(${(q.QuestionID || q.id)})" title="Edit question">
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#6073a0" stroke-width="1.5">
                         <path d="M11.5 1.5l3 3L5 14H2v-3L11.5 1.5z"/>
                     </svg>
@@ -262,13 +262,13 @@ function handleContainerDrop(e) {
 
 function updatePoints(questionId, points) {
     const val = Math.max(1, parseInt(points) || 1);
-    const q = quizQuestions.find(q => q.id === questionId);
+    const q = quizQuestions.find(q => (q.QuestionID || q.id) === questionId);
     if (q) { q.point_value = val; renderQuizHeader(); updateSummary(); }
 }
 
 function updateLines(questionId, lines) {
     const val = Math.max(1, parseInt(lines) || 5);
-    const q = quizQuestions.find(q => q.id === questionId);
+    const q = quizQuestions.find(q => (q.QuestionID || q.id) === questionId);
     if (q) q.answer_space_lines = val;
 }
 
@@ -283,7 +283,7 @@ function removeQuestion(index) {
 // ============ EDIT / CREATE QUESTION MODAL ============
 
 function openEditModal(questionId) {
-    const q = quizQuestions.find(q => q.id === questionId);
+    const q = quizQuestions.find(q => (q.QuestionID || q.id) === questionId);
     if (!q) return;
     populateEditModal(q);
     document.getElementById('editModalTitle').textContent = 'Edit Question';
@@ -336,7 +336,7 @@ async function saveEditedQuestion() {
 
     if (qId) {
         // Editing existing question
-        const q = quizQuestions.find(q => q.id === parseInt(qId));
+        const q = quizQuestions.find(q => (q.QuestionID || q.id) === parseInt(qId));
         if (q) Object.assign(q, questionData);
     } else {
         // Creating new question — try server first, fall back to local
@@ -359,6 +359,7 @@ async function saveEditedQuestion() {
 
         quizQuestions.push({
             ...questionData,
+            QuestionID: newId,
             id: newId,
             point_value: 1,
             answer_space_lines: 5
@@ -388,8 +389,8 @@ async function openAddQuestionsModal() {
         }
         allBankQuestions = await apiRequest(url);
 
-        const existingIds = new Set(quizQuestions.map(q => q.id));
-        allBankQuestions = allBankQuestions.filter(q => !existingIds.has(q.id));
+        const existingIds = new Set(quizQuestions.map(q => (q.QuestionID || q.id)));
+        allBankQuestions = allBankQuestions.filter(q => !existingIds.has(q.QuestionID || q.id));
 
         renderQuestionBank(allBankQuestions);
     } catch (error) {
@@ -420,8 +421,8 @@ function renderQuestionBank(questions) {
     }
 
     container.innerHTML = questions.map(q => `
-        <div class="question-bank-item ${selectedQuestions.has(q.id) ? 'selected' : ''}" onclick="toggleQuestionSelection(${q.id}, this)">
-            <input type="checkbox" class="question-checkbox" ${selectedQuestions.has(q.id) ? 'checked' : ''}>
+        <div class="question-bank-item ${selectedQuestions.has(q.QuestionID || q.id) ? 'selected' : ''}" onclick="toggleQuestionSelection(${(q.QuestionID || q.id)}, this)">
+            <input type="checkbox" class="question-checkbox" ${selectedQuestions.has(q.QuestionID || q.id) ? 'checked' : ''}>
             <div style="flex: 1;">
                 <div style="color: #1f2f57; font-weight: 500; margin-bottom: 6px;">${escapeHtml(q.question_text)}</div>
                 <div style="color: #6073a0; font-size: 0.85rem;">
@@ -445,7 +446,7 @@ async function addSelectedQuestions() {
     if (selectedQuestions.size === 0) { alert('Please select at least one question.'); return; }
 
     selectedQuestions.forEach(qId => {
-        const question = allBankQuestions.find(q => q.id === qId);
+        const question = allBankQuestions.find(q => (q.QuestionID || q.id) === qId);
         if (question) quizQuestions.push({ ...question, point_value: 1, answer_space_lines: 5 });
     });
 
@@ -511,7 +512,8 @@ async function saveQuiz() {
             method: 'PUT',
             body: JSON.stringify({
                 questions: quizQuestions.map((q, index) => ({
-                    id: q.id,
+                    id: (q.QuestionID || q.id),
+                    QuestionID: (q.QuestionID || q.id),
                     question_order: index + 1,
                     point_value: q.point_value || 1,
                     answer_space_lines: q.answer_space_lines || 5

@@ -236,8 +236,11 @@
                 const exactPromises=exactNodeIds.map(nodeId=>apiRequest('/questions?subjectId='+currentSubjectId+'&nodeIdExact='+nodeId));
                 const results=await Promise.all([...promises,...exactPromises]);
                 const merged=results.flat();
-                const seen=new Set();
-                allQuestions=merged.filter(q=>{ if(seen.has(q.id)) return false; seen.add(q.id); return true; });
+                allQuestions=merged.filter(q=>{ 
+                    const qid = q.QuestionID || q.id || q.questionID;
+                    if(seen.has(qid)) return false; 
+                    seen.add(qid); return true; 
+                });
             }
             questions=Array.isArray(allQuestions)?allQuestions:[];
             renderQuestions(); updateBreadcrumb();
@@ -278,7 +281,7 @@
             let metaParts=['<span class="q-badge '+typeClass+'">'+esc(typeLabel)+'</span>'];
             if(q.topic) metaParts.push('<span class="q-meta-dot">·</span><span class="q-meta-text">'+esc(q.topic)+'</span>');
             if(q.difficulty) metaParts.push('<span class="q-meta-dot">·</span><span class="q-meta-text">'+esc(q.difficulty)+'</span>');
-            return '<div class="q-card" data-id="'+q.id+'" style="animation-delay:'+Math.min(idx*0.02,0.2)+'s"><div class="q-drag-handle" title="Drag to reorder"><svg width="16" height="18" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="4" cy="4" r="1" fill="currentColor"/><circle cx="4" cy="9" r="1" fill="currentColor"/><circle cx="4" cy="14" r="1" fill="currentColor"/><circle cx="12" cy="4" r="1" fill="currentColor"/><circle cx="12" cy="9" r="1" fill="currentColor"/><circle cx="12" cy="14" r="1" fill="currentColor"/></svg></div><input type="checkbox" class="checkbox" data-id="'+q.id+'" onchange="onQuestionCheck(this)"><div class="q-body"><div class="q-text">'+esc(q.question_text)+'</div><div class="q-meta">'+metaParts.join('')+'</div>'+optionsHtml+'</div><div class="q-actions"><button class="q-action-btn" title="Edit" onclick="editQuestion('+q.id+')"><svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M9.5 1.5l2 2L5 10H3V8z"/></svg></button><button class="q-action-btn" title="Add to Quiz" onclick="addQuestionToQuiz('+q.id+')"><svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6.5h7M6.5 3v7"/></svg></button><button class="q-action-btn danger" title="Delete" onclick="deleteQuestion('+q.id+')"><svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3.5h9M4.5 3.5V2.5h4v1M3.5 3.5v7a1 1 0 001 1h4a1 1 0 001-1v-7"/></svg></button></div></div>';
+            return '<div class="q-card" data-id="'+(q.QuestionID || q.id)+'" style="animation-delay:'+Math.min(idx*0.02,0.2)+'s"><div class="q-drag-handle" title="Drag to reorder"><svg width="16" height="18" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="4" cy="4" r="1" fill="currentColor"/><circle cx="4" cy="9" r="1" fill="currentColor"/><circle cx="4" cy="14" r="1" fill="currentColor"/><circle cx="12" cy="4" r="1" fill="currentColor"/><circle cx="12" cy="9" r="1" fill="currentColor"/><circle cx="12" cy="14" r="1" fill="currentColor"/></svg></div><input type="checkbox" class="checkbox" data-id="'+(q.QuestionID || q.id)+'" onchange="onQuestionCheck(this)"><div class="q-body"><div class="q-text">'+esc(q.question_text)+'</div><div class="q-meta">'+metaParts.join('')+'</div>'+optionsHtml+'</div><div class="q-actions"><button class="q-action-btn" title="Edit" onclick="editQuestion('+(q.QuestionID || q.id)+')"><svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M9.5 1.5l2 2L5 10H3V8z"/></svg></button><button class="q-action-btn" title="Add to Quiz" onclick="addQuestionToQuiz('+(q.QuestionID || q.id)+')"><svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6.5h7M6.5 3v7"/></svg></button><button class="q-action-btn danger" title="Delete" onclick="deleteQuestion('+(q.QuestionID || q.id)+')"><svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3.5h9M4.5 3.5V2.5h4v1M3.5 3.5v7a1 1 0 001 1h4a1 1 0 001-1v-7"/></svg></button></div></div>';
         }).join('');
         initSortable();
     }
@@ -304,22 +307,28 @@
         const cards = questionList.querySelectorAll('.q-card');
         const orders = [];
         cards.forEach((card, index) => {
-            orders.push({
-                id: parseInt(card.dataset.id),
-                orderNumber: index + 1
-            });
+            const rawId = card.dataset.id;
+            const id = parseInt(rawId);
+            if (!isNaN(id)) {
+                orders.push({ id, orderNumber: index + 1 });
+            } else {
+                console.warn('Skipping q-card with invalid ID:', rawId, card);
+            }
         });
+        if (orders.length === 0) return;
+        console.log('Saving new order:', orders);
 
+        console.log('Sending reorder payload:', JSON.stringify({ orders }));
         try {
-            await apiRequest(API_CONFIG.ENDPOINTS.QUESTIONS_REORDER, {
+            const resp = await apiRequest(API_CONFIG.ENDPOINTS.QUESTIONS_REORDER, {
                 method: 'PUT',
                 body: JSON.stringify({ orders })
             });
+            console.log('Reorder API response:', resp);
             showToast('Order saved!');
-            // Update local questions array to match new order
             const newQuestions = [];
             orders.forEach(ord => {
-                const q = questions.find(x => x.id === ord.id);
+                const q = questions.find(x => (x.QuestionID || x.id) === ord.id);
                 if (q) newQuestions.push(q);
             });
             questions = newQuestions;
@@ -332,12 +341,12 @@
     // === QUESTION ACTIONS ===
     window.onQuestionCheck=function(cb){ cb.closest('.q-card').classList.toggle('selected',cb.checked); const count=document.querySelectorAll('.q-card .checkbox:checked').length; selCount.textContent=count; selGroup.classList.toggle('hidden',count===0); };
     window.clearSelection=function(){ document.querySelectorAll('.q-card .checkbox').forEach(cb=>{cb.checked=false;cb.closest('.q-card').classList.remove('selected');}); selCount.textContent='0'; selGroup.classList.add('hidden'); };
-    window.deleteQuestion=async function(id){ if(!confirm('Delete this question? This cannot be undone.')) return; try{ await apiRequest('/questions/'+id,{method:'DELETE'}); questions=questions.filter(q=>q.id!==id); renderQuestions(); updateBreadcrumb(); }catch(err){ console.error('Failed to delete:',err); alert('Failed to delete question.'); }};
+    window.deleteQuestion=async function(id){ if(!confirm('Delete this question? This cannot be undone.')) return; try{ await apiRequest('/questions/'+id,{method:'DELETE'}); questions=questions.filter(q=>(q.QuestionID || q.id)!==id); renderQuestions(); updateBreadcrumb(); }catch(err){ console.error('Failed to delete:',err); alert('Failed to delete question.'); }};
 
     // === EDIT QUESTION MODAL ===
     window.editQuestion=function(id){
-        const q=questions.find(x=>x.id===id); if(!q) return;
-        document.getElementById('editQId').value=q.id;
+        const q=questions.find(x=>(x.QuestionID || x.id)===id); if(!q) return;
+        document.getElementById('editQId').value = (q.QuestionID || q.id);
         document.getElementById('editQText').value=q.question_text||'';
         document.getElementById('editQType').value=q.question_type||'multiple_choice';
         document.getElementById('editQDifficulty').value=q.difficulty||'medium';
@@ -397,7 +406,7 @@
         const correctOpt=options.find(o=>o.isCorrect); body.correctAnswer=correctOpt?correctOpt.text:null;
         try{
             await apiRequest('/questions/'+id,{method:'PUT',body:JSON.stringify(body)});
-            const q=questions.find(x=>x.id===parseInt(id));
+            const q=questions.find(x=>(x.QuestionID || x.id)===parseInt(id));
             if(q){ q.question_text=questionText; q.question_type=questionType; q.difficulty=difficulty; q.option_a=body.optionA||null; q.option_b=body.optionB||null; q.option_c=body.optionC||null; q.option_d=body.optionD||null; q.correct_answer=body.correctAnswer; if(options.length>0) q.options=options.map((o,i)=>({option_text:o.text,is_correct:o.isCorrect?1:0,sort_order:i})); }
             closeEditQuestion(); renderQuestions(); showToast('Question updated!');
         }catch(err){ console.error('Failed to update:',err); alert('Failed to save. Please try again.'); }
@@ -586,7 +595,7 @@
     })();
 
     window.selectCreateQSuggestion = function(qId) {
-        const q = questions.find(x => x.id === qId);
+        const q = questions.find(x => (x.QuestionID || x.id) === qId);
         if (!q) return;
 
         document.getElementById('createQText').value = q.question_text;
@@ -718,7 +727,7 @@
                 body: JSON.stringify(body)
             });
 
-            if (result.success) {
+            if (result.success || result.questionId) {
                 closeCreatePanel();
                 showToast('Question created!');
                 // Reload questions so the new one appears

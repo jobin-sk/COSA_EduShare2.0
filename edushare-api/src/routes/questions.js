@@ -144,7 +144,7 @@ router.post("/", async (req, res) => {
         }
 
         await connection.commit();
-        res.status(201).json({ questionId });
+        res.status(201).json({ success: true, questionId });
     } catch (err) {
         await connection.rollback();
         console.error(err);
@@ -156,8 +156,10 @@ router.post("/", async (req, res) => {
 
 // PUT /api/questions/reorder
 router.put("/reorder", async (req, res) => {
-    const { orders } = req.body; // Array of { id, orderNumber }
+    console.log("Reorder request body received:", JSON.stringify(req.body));
+    const { orders } = req.body;
     if (!orders || !Array.isArray(orders)) {
+        console.error("Invalid/missing orders array in reorder request");
         return res.status(400).json({ error: "Invalid orders data" });
     }
 
@@ -165,9 +167,18 @@ router.put("/reorder", async (req, res) => {
     try {
         await connection.beginTransaction();
         for (const item of orders) {
+            const qid = parseInt(item.id);
+            const ord = parseInt(item.orderNumber);
+            
+            if (isNaN(qid) || isNaN(ord)) {
+                console.warn("Skipping invalid reorder item (NaN):", item);
+                continue;
+            }
+            
+            console.log(`Executing: UPDATE QuestionPool SET OrderNumber = ${ord} WHERE QuestionID = ${qid}`);
             await connection.execute(
                 "UPDATE QuestionPool SET OrderNumber = ? WHERE QuestionID = ?",
-                [item.orderNumber, item.id]
+                [ord, qid]
             );
         }
         await connection.commit();
@@ -175,7 +186,7 @@ router.put("/reorder", async (req, res) => {
     } catch (err) {
         await connection.rollback();
         console.error(err);
-        res.status(500).json({ error: "Failed to reorder questions" });
+        res.status(500).json({ error: err.message, body: req.body });
     } finally {
         connection.release();
     }
