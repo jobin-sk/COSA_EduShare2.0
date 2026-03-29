@@ -2,17 +2,42 @@ const express = require("express");
 const pool = require("../db/pool");
 const router = express.Router();
 
-// GET /api/questions?sectionId=...
+// GET /api/questions?sectionId=... or ?subjectId=...
 router.get("/", async (req, res) => {
     try {
-        const sectionId = req.query.sectionId;
-        if (!sectionId) return res.status(400).json({ error: "sectionId is required" });
+        const { sectionId, subjectId, nodeId, nodeIdExact } = req.query;
+        
+        let query = "SELECT * FROM QuestionPool";
+        const params = [];
+        let whereClauses = [];
 
-        const [rows] = await pool.execute(
-            "SELECT * FROM QuestionPool WHERE SectionID = ? ORDER BY CreatedAt DESC",
-            [sectionId]
-        );
+        if (sectionId) {
+            whereClauses.push("SectionID = ?");
+            params.push(sectionId);
+        } else if (nodeIdExact) {
+            whereClauses.push("SectionID = ?");
+            params.push(nodeIdExact);
+        } else if (nodeId) {
+            whereClauses.push("SectionID = ?");
+            params.push(nodeId);
+        } else if (subjectId) {
+            query = `
+                SELECT q.* FROM QuestionPool q
+                INNER JOIN Section s ON q.SectionID = s.SectionID
+                INNER JOIN SubTopic st ON s.SubTopicID = st.SubTopicID
+                INNER JOIN Topic t ON st.TopicID = t.TopicID
+                WHERE t.SubjectID = ?
+            `;
+            params.push(subjectId);
+        }
 
+        if (whereClauses.length > 0 && !subjectId) {
+            query += " WHERE " + whereClauses.join(" AND ");
+        }
+
+        query += " ORDER BY OrderNumber ASC, CreatedAt DESC";
+
+        const [rows] = await pool.execute(query, params);
         res.json(rows);
     } catch (err) {
         console.error(err);
@@ -89,12 +114,22 @@ router.post("/", async (req, res) => {
     try {
         await connection.beginTransaction();
 
-        const { text, type, sectionId, difficulty, createdBy, options } = req.body;
+        const { text, type, sectionId, difficulty, createdBy, options, orderNumber } = req.body;
+
+        // If no orderNumber provided, find the max and add 1
+        let finalOrder = orderNumber;
+        if (finalOrder === undefined) {
+            const [maxRows] = await connection.execute(
+                "SELECT COALESCE(MAX(OrderNumber), 0) as maxOrder FROM QuestionPool WHERE SectionID = ?",
+                [sectionId]
+            );
+            finalOrder = maxRows[0].maxOrder + 1;
+        }
 
         const [qResult] = await connection.execute(
-            `INSERT INTO QuestionPool (SectionID, QuestionText, QuestionType, Difficulty, CreatedBy)
-             VALUES (?, ?, ?, ?, ?)`,
-            [sectionId, text, type, difficulty || 1, createdBy || null]
+            `INSERT INTO QuestionPool (SectionID, QuestionText, QuestionType, Difficulty, CreatedBy, OrderNumber)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            [sectionId, text, type, difficulty || 1, createdBy || null, finalOrder]
         );
 
         const questionId = qResult.insertId;
@@ -114,6 +149,33 @@ router.post("/", async (req, res) => {
         await connection.rollback();
         console.error(err);
         res.status(500).json({ error: "Failed to save question" });
+    } finally {
+        connection.release();
+    }
+});
+
+// PUT /api/questions/reorder
+router.put("/reorder", async (req, res) => {
+    const { orders } = req.body; // Array of { id, orderNumber }
+    if (!orders || !Array.isArray(orders)) {
+        return res.status(400).json({ error: "Invalid orders data" });
+    }
+
+    const connection = await pool.getConnection();
+    try {
+        await connection.beginTransaction();
+        for (const item of orders) {
+            await connection.execute(
+                "UPDATE QuestionPool SET OrderNumber = ? WHERE QuestionID = ?",
+                [item.orderNumber, item.id]
+            );
+        }
+        await connection.commit();
+        res.json({ success: true });
+    } catch (err) {
+        await connection.rollback();
+        console.error(err);
+        res.status(500).json({ error: "Failed to reorder questions" });
     } finally {
         connection.release();
     }

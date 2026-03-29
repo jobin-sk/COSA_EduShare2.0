@@ -25,6 +25,7 @@ BASE_URL: 'https://dewitt-paraffinoid-helene.ngrok-free.dev/api',
         QUESTIONS: '/questions',
         QUESTION_CREATE: '/questions',
         QUESTION_DELETE: '/questions',
+        QUESTIONS_REORDER: '/questions/reorder',
         QUESTION_VOTE: '/questions/vote',
 
         // Courses
