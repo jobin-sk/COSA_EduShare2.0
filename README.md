@@ -1,8 +1,12 @@
 # EduShare
 
+Edushare is a collaborative quiz building website that is powered by ai to generate questions.
+
 EduShare is a web-based educational platform that uses a MySQL database, a Node.js backend API, and a frontend served through a local web server.
 
 This document explains how to set up and run the project locally.
+
+
 
 ---
 
